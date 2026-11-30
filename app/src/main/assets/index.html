@@ -43,12 +43,12 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:12px}
 <main>
 <section class="toolbar">
 <div class="actions">
-<label class="file-label" for="picker">＋ Відкрити файли</label><input id="picker" type="file" multiple>
+<label class="file-label" for="picker">＋ Вибрати файл</label><input id="picker" type="file">
 <label class="file-label" for="folderPicker">Відкрити папку</label><input id="folderPicker" type="file" webkitdirectory multiple>
 <button id="clearBtn">Очистити список</button>
 <input id="search" type="search" placeholder="Фільтр файлів…">
 </div>
-<div id="drop">Перетягни сюди файли або торкнись «Відкрити файли»</div>
+<div id="drop">Натисни «Вибрати файл», щоб відкрити системний вибір Android, або перетягни файл сюди</div>
 <div class="status" id="status">Файли обробляються локально на твоєму пристрої. Вони не завантажуються на сервер.</div>
 </section>
 <section class="layout">
@@ -56,7 +56,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:12px}
 <section class="panel viewer">
 <div class="viewer-head"><div><div id="filename">Файл не вибрано</div><div id="meta">Вибери файл зі списку</div></div><span class="badge" id="kind">Очікування</span></div>
 <div class="actions"><button id="downloadBtn" disabled>Завантажити копію</button><button id="hexBtn" disabled>HEX-перегляд</button><button id="textBtn" disabled>Як текст</button></div>
-<div id="content"><div class="hint">Підтримуються текстові та програмні файли, JSON, XML, HTML, CSS, JS, Python, Java, C/C++, Java/Kotlin, SQL, Markdown, CSV, DAT (текст або HEX), зображення, аудіо, відео та PDF.</div></div>
+<div id="content"><div class="hint">Підтримуються зображення, аудіо, відео, PDF, текст і код. Інші формати відкриваються в універсальному текстовому або HEX-перегляді. Для архівів та офісних документів вміст може бути показаний як двійкові дані, якщо немає відповідного декодера.</div></div>
 </section>
 </section>
 <footer>File Viewer • Без завантаження файлів у хмару • Працює на Android, Windows, Linux та інших платформах із сучасним браузером</footer>
