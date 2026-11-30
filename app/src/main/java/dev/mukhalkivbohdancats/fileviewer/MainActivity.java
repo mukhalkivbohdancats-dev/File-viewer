@@ -4,25 +4,38 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Toast;
 import android.util.Base64;
-
+import android.widget.Toast;
 import org.json.JSONObject;
-
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
+import java.io.*;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class MainActivity extends Activity {
     private WebView webView;
-    private String pendingName;
-    private String pendingMime;
-    private String pendingBase64;
+    private String pendingName, pendingMime, pendingBase64;
+    private File sharedFile;
+    private static final long MAX_FILE = 1024L * 1024L * 1024L;
+    private static final int CHUNK = 64 * 1024;
 
-    @Override
-    protected void onCreate(Bundle state) {
+    public class FileBridge {
+        @JavascriptInterface public long getSize() { return sharedFile == null ? 0 : sharedFile.length(); }
+        @JavascriptInterface public String getName() { return sharedFile == null ? "" : sharedFile.getName(); }
+        @JavascriptInterface public String readChunk(long offset, int length) {
+            if (sharedFile == null || offset < 0 || length < 1 || length > CHUNK || offset >= sharedFile.length()) return "";
+            try (RandomAccessFile file = new RandomAccessFile(sharedFile, "r")) {
+                file.seek(offset);
+                byte[] data = new byte[(int)Math.min(length, file.length() - offset)];
+                file.readFully(data);
+                return Base64.encodeToString(data, Base64.NO_WRAP);
+            } catch (Exception e) { return ""; }
+        }
+    }
+
+    @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         webView = new WebView(this);
         setContentView(webView);
@@ -31,17 +44,15 @@ public class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(true);
         settings.setAllowContentAccess(true);
+        webView.addJavascriptInterface(new FileBridge(), "AndroidFile");
         webView.setWebViewClient(new WebViewClient() {
-            @Override public void onPageFinished(WebView view, String url) {
-                deliverPendingFile();
-            }
+            @Override public void onPageFinished(WebView view, String url) { deliverPendingFile(); }
         });
         webView.loadUrl("file:///android_asset/index.html");
         handleIntent(getIntent());
     }
 
-    @Override
-    protected void onNewIntent(Intent intent) {
+    @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
         handleIntent(intent);
@@ -60,31 +71,39 @@ public class MainActivity extends Activity {
             String mime = getContentResolver().getType(uri);
             if (mime == null) mime = intent.getType();
             if (mime == null) mime = "application/octet-stream";
-            try (android.database.Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
-                if (cursor != null && cursor.moveToFirst()) {
-                    int column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
-                    if (column >= 0) name = cursor.getString(column);
+            try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    int col = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                    if (col >= 0 && c.getString(col) != null) name = c.getString(col);
                 }
             } catch (Exception ignored) { }
-            final int maxBytes = 40 * 1024 * 1024;
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            try (InputStream input = getContentResolver().openInputStream(uri)) {
-                if (input == null) throw new Exception("Не вдалося прочитати файл");
-                byte[] buffer = new byte[8192];
-                int count;
-                while ((count = input.read(buffer)) != -1) {
-                    if (output.size() + count > maxBytes) {
-                        int allowed = maxBytes - output.size();
-                        if (allowed > 0) output.write(buffer, 0, allowed);
-                        Toast.makeText(this, "Файл завеликий: передано лише перші 40 MB", Toast.LENGTH_LONG).show();
-                        break;
-                    }
-                    output.write(buffer, 0, count);
+
+            File temp = new File(getCacheDir(), "opened-file.tmp");
+            long total = 0;
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 OutputStream out = new BufferedOutputStream(new FileOutputStream(temp))) {
+                if (in == null) throw new IOException("Не вдалося прочитати файл");
+                byte[] buffer = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    total += n;
+                    if (total > MAX_FILE) throw new IOException("Максимальний розмір файлу — 1 ГБ");
+                    out.write(buffer, 0, n);
                 }
             }
+            if (sharedFile != null && !sharedFile.equals(temp)) sharedFile.delete();
+            sharedFile = temp;
             pendingName = name;
             pendingMime = mime;
-            pendingBase64 = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
+            if (total <= 40L * 1024L * 1024L) {
+                try (InputStream in = new FileInputStream(temp); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                    byte[] b = new byte[8192]; int n;
+                    while ((n = in.read(b)) != -1) bytes.write(b, 0, n);
+                    pendingBase64 = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
+                }
+            } else {
+                pendingBase64 = null;
+            }
             if (webView != null) deliverPendingFile();
         } catch (Exception e) {
             Toast.makeText(this, "Не вдалося відкрити файл: " + e.getMessage(), Toast.LENGTH_LONG).show();
@@ -92,17 +111,20 @@ public class MainActivity extends Activity {
     }
 
     private void deliverPendingFile() {
-        if (webView == null || pendingBase64 == null) return;
+        if (webView == null || pendingName == null) return;
         String name = JSONObject.quote(pendingName);
         String mime = JSONObject.quote(pendingMime);
-        String data = JSONObject.quote(pendingBase64);
-        String script = "window.receiveSharedFile && window.receiveSharedFile(" + name + "," + mime + "," + data + ");";
+        String script;
+        if (pendingBase64 != null) {
+            script = "window.receiveSharedFile && window.receiveSharedFile(" + name + "," + mime + "," + JSONObject.quote(pendingBase64) + ");";
+        } else {
+            script = "window.receiveLargeFile && window.receiveLargeFile(" + name + "," + mime + "," + (sharedFile == null ? 0 : sharedFile.length()) + ");";
+        }
         webView.evaluateJavascript(script, null);
         pendingName = pendingMime = pendingBase64 = null;
     }
 
-    @Override
-    public void onBackPressed() {
+    @Override public void onBackPressed() {
         if (webView != null && webView.canGoBack()) webView.goBack();
         else super.onBackPressed();
     }
