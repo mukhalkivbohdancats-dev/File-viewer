@@ -97,6 +97,64 @@ $('hexBtn').onclick=()=>active>=0&&openFile(active,'hex');$('textBtn').onclick=(
 const drop=$('drop');['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));drop.addEventListener('drop',e=>add(e.dataTransfer.files));
 })();
 
+
+let largeOffset = 0, largeSize = 0, largeMode = 'text', largeName = '';
+const LARGE_CHUNK = 64 * 1024;
+function decodeLargeChunk(offset) {
+  const encoded = window.AndroidFile.readChunk(offset, LARGE_CHUNK);
+  const raw = atob(encoded || '');
+  const bytes = new Uint8Array(raw.length);
+  for (let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
+  return bytes;
+}
+function renderLargeChunk() {
+  const bytes = decodeLargeChunk(largeOffset);
+  const content = $('content');
+  content.replaceChildren();
+  const bar = document.createElement('div');
+  bar.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px';
+  const prev=document.createElement('button'); prev.textContent='← Назад'; prev.disabled=largeOffset===0;
+  prev.onclick=()=>{largeOffset=Math.max(0,largeOffset-LARGE_CHUNK);renderLargeChunk()};
+  const next=document.createElement('button'); next.textContent='Далі →'; next.disabled=largeOffset+bytes.length>=largeSize;
+  next.onclick=()=>{largeOffset=Math.min(Math.max(0,largeSize-1),largeOffset+LARGE_CHUNK);renderLargeChunk()};
+  const mode=document.createElement('button'); mode.textContent=largeMode==='text'?'HEX':'Текст';
+  mode.onclick=()=>{largeMode=largeMode==='text'?'hex':'text';renderLargeChunk()};
+  const jump=document.createElement('input'); jump.type='number'; jump.min='0'; jump.max=String(Math.max(0,largeSize-1)); jump.placeholder='Перейти до байта';
+  jump.style.width='150px';
+  const go=document.createElement('button'); go.textContent='Перейти';
+  go.onclick=()=>{const n=Number(jump.value);if(Number.isFinite(n)&&n>=0&&n<largeSize){largeOffset=Math.floor(n/LARGE_CHUNK)*LARGE_CHUNK;renderLargeChunk()}};
+  bar.append(prev,next,mode,jump,go);
+  const info=document.createElement('div');
+  info.className='hint';
+  info.textContent='Байт '+largeOffset.toLocaleString()+' – '+(largeOffset+bytes.length).toLocaleString()+' із '+largeSize.toLocaleString()+' ('+size(largeSize)+'). Завантажується лише поточна частина.';
+  const pre=document.createElement('pre');
+  pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:none;margin:10px 0';
+  if(largeMode==='hex'){
+    let rows=[];
+    for(let i=0;i<bytes.length;i+=16){
+      const part=bytes.slice(i,i+16);
+      const hex=Array.from(part,b=>b.toString(16).padStart(2,'0')).join(' ').padEnd(47,' ');
+      const asc=Array.from(part,b=>b>=32&&b<=126?String.fromCharCode(b):'·').join('');
+      rows.push((largeOffset+i).toString(16).padStart(10,'0')+'  '+hex+'  '+asc);
+    }
+    pre.textContent=rows.join('\n');
+  } else {
+    pre.textContent=new TextDecoder('utf-8').decode(bytes);
+  }
+  content.append(bar,info,pre);
+  $('kind').textContent='Великий файл • '+(largeMode==='hex'?'HEX':'Текст');
+}
+window.receiveLargeFile = function(name,mime,total) {
+  largeName=name; largeSize=total; largeOffset=0; largeMode='text';
+  $('filename').textContent=name;
+  $('meta').textContent=size(total)+' • '+mime+' • читання частинами';
+  $('status').textContent='Файл відкрито. Для перегляду завантажуються частини по 64 KB.';
+  $('downloadBtn').disabled=true;
+  $('hexBtn').disabled=true;
+  $('textBtn').disabled=true;
+  renderLargeChunk();
+};
+
 window.receiveSharedFile = function(name, mime, base64) {
   try {
     const raw = atob(base64);
