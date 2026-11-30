@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>File Viewer</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#141c2f;--panel2:#1b2740;--line:#2b3956;--text:#edf2ff;--muted:#9eacc8;--accent:#8b9cff;--good:#63d6aa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
+header{padding:22px max(18px,env(safe-area-inset-left));border-bottom:1px solid var(--line);background:#10182a}
+h1{font-size:25px;margin:0 0 5px}header p{margin:0;color:var(--muted)}
+main{max-width:1200px;margin:auto;padding:18px;display:grid;gap:14px}
+.toolbar,.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:14px}
+.actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+button,.file-label{border:1px solid #53658c;background:var(--panel2);color:var(--text);padding:10px 14px;border-radius:10px;font:inherit;cursor:pointer}
+button.primary,.file-label{background:#5268d9;border-color:#7184ed}
+button:disabled{opacity:.4;cursor:not-allowed}
+input[type=file]{display:none}input[type=search]{flex:1;min-width:150px;background:#0b1325;border:1px solid var(--line);color:var(--text);padding:10px;border-radius:9px;font:inherit}
+#drop{border:2px dashed #53658c;border-radius:13px;padding:25px 12px;text-align:center;color:var(--muted);margin-top:12px}
+#drop.over{border-color:var(--accent);background:#253153}
+.status{color:var(--muted);font-size:13px;margin-top:9px;overflow-wrap:anywhere}
+.layout{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:14px;min-height:55vh}
+.files{max-height:70vh;overflow:auto;padding:6px}
+.file{display:block;width:100%;text-align:left;margin:3px 0;background:transparent;border-color:transparent;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file.active{background:#26365a;border-color:#536da8}
+.viewer{min-width:0;display:flex;flex-direction:column;gap:10px}
+.viewer-head{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+#filename{font-weight:650;overflow-wrap:anywhere}#meta{color:var(--muted);font-size:13px}
+#content{background:#080e1b;border:1px solid var(--line);border-radius:10px;padding:14px;min-height:350px;max-height:72vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace}
+#content img,#content video,#content iframe{max-width:100%;border:0;border-radius:8px}
+#content iframe{width:100%;height:65vh;background:white}
+#content pre{margin:0}#content .hint{color:var(--muted);font-family:system-ui}
+.hexrow{display:grid;grid-template-columns:70px minmax(0,1fr) minmax(100px,35%);gap:12px;white-space:pre;font:12px/1.7 monospace}
+.hexoffset{color:#8295bc}.hexbytes{color:#a9c1ff}.hexascii{color:#a9e5c7}
+.badge{font-size:12px;color:var(--good);border:1px solid #326b5a;padding:4px 8px;border-radius:99px}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:12px}
+@media(max-width:720px){.layout{grid-template-columns:1fr}.files{max-height:180px}#content{min-height:300px}.hexrow{grid-template-columns:56px minmax(0,1fr) 90px;gap:6px;font-size:10px}}
+</style>
+</head>
+<body>
+<header><h1>File Viewer</h1><p>Переглядач коду, тексту, DAT та інших файлів — прямо у браузері</p></header>
+<main>
+<section class="toolbar">
+<div class="actions">
+<label class="file-label" for="picker">＋ Відкрити файли</label><input id="picker" type="file" multiple>
+<label class="file-label" for="folderPicker">Відкрити папку</label><input id="folderPicker" type="file" webkitdirectory multiple>
+<button id="clearBtn">Очистити список</button>
+<input id="search" type="search" placeholder="Фільтр файлів…">
+</div>
+<div id="drop">Перетягни сюди файли або торкнись «Відкрити файли»</div>
+<div class="status" id="status">Файли обробляються локально на твоєму пристрої. Вони не завантажуються на сервер.</div>
+</section>
+<section class="layout">
+<aside class="panel"><strong>Файли</strong><div class="status" id="count">0 файлів</div><div class="files" id="fileList"></div></aside>
+<section class="panel viewer">
+<div class="viewer-head"><div><div id="filename">Файл не вибрано</div><div id="meta">Вибери файл зі списку</div></div><span class="badge" id="kind">Очікування</span></div>
+<div class="actions"><button id="downloadBtn" disabled>Завантажити копію</button><button id="hexBtn" disabled>HEX-перегляд</button><button id="textBtn" disabled>Як текст</button></div>
+<div id="content"><div class="hint">Підтримуються текстові та програмні файли, JSON, XML, HTML, CSS, JS, Python, Java, C/C++, Java/Kotlin, SQL, Markdown, CSV, DAT (текст або HEX), зображення, аудіо, відео та PDF.</div></div>
+</section>
+</section>
+<footer>File Viewer • Без завантаження файлів у хмару • Працює на Android, Windows, Linux та інших платформах із сучасним браузером</footer>
+</main>
+<script>
+(() => {
+const $=id=>document.getElementById(id);
+let files=[],active=-1,objectUrl=null,mode='auto';
+const textExt=new Set(['txt','log','json','jsonc','xml','html','htm','css','scss','less','js','mjs','cjs','ts','tsx','jsx','vue','svelte','py','pyw','java','kt','kts','c','h','cpp','hpp','cc','cs','go','rs','swift','php','rb','sh','bash','zsh','bat','cmd','ps1','sql','md','markdown','yaml','yml','toml','ini','cfg','conf','properties','env','gradle',' makefile','dockerfile','gitignore','csv','tsv','svg','javafx','dart','lua','r','ipynb','tex','diff','patch']);
+const imageExt=new Set(['png','jpg','jpeg','gif','webp','bmp','ico','avif','svg']);
+const audioExt=new Set(['mp3','wav','ogg','oga','m4a','aac','flac','opus']);
+const videoExt=new Set(['mp4','webm','ogv','mov','m4v','3gp']);
+const pdfExt=new Set(['pdf']);
+function ext(name){return (name.split('.').pop()||'').toLowerCase()}
+function size(n){if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';if(n<1073741824)return (n/1048576).toFixed(2)+' MB';return (n/1073741824).toFixed(2)+' GB'}
+function add(list){for(const f of list){if(!files.some(x=>x.file===f))files.push({file:f,id:crypto.randomUUID()})}renderList();$('status').textContent='Додано файлів: '+files.length+'. Обери потрібний файл.'}
+function renderList(){const q=$('search').value.toLowerCase();$('fileList').innerHTML='';files.forEach((item,i)=>{if(!item.file.name.toLowerCase().includes(q))return;const b=document.createElement('button');b.className='file'+(i===active?' active':'');b.textContent=item.file.webkitRelativePath||item.file.name;b.title=item.file.name;b.onclick=()=>openFile(i);$('fileList').append(b)});$('count').textContent=files.length+' файлів'}
+function clear(){files=[];active=-1;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;$('fileList').innerHTML='';$('count').textContent='0 файлів';$('filename').textContent='Файл не вибрано';$('meta').textContent='Вибери файл зі списку';$('kind').textContent='Очікування';$('content').textContent='Список очищено.';['downloadBtn','hexBtn','textBtn'].forEach(id=>$(id).disabled=true)}
+function showText(text,label){$('content').textContent=text;$('kind').textContent=label}
+async function openFile(i,force='auto'){active=i;mode=force;renderList();const f=files[i].file,e=ext(f.name),type=f.type;$('filename').textContent=f.webkitRelativePath||f.name;$('meta').textContent=size(f.size)+' • '+(type||'тип не визначено');$('downloadBtn').disabled=false;$('hexBtn').disabled=false;$('textBtn').disabled=false;
+if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}
+if(force==='hex'){await hexView(f);return}
+if(force==='text'){await textView(f);return}
+if(imageExt.has(e)||type.startsWith('image/')){objectUrl=URL.createObjectURL(f);const img=document.createElement('img');img.src=objectUrl;img.alt=f.name;$('content').replaceChildren(img);$('kind').textContent='Зображення';return}
+if(audioExt.has(e)||type.startsWith('audio/')){objectUrl=URL.createObjectURL(f);const a=document.createElement('audio');a.controls=true;a.src=objectUrl;a.style.width='100%';$('content').replaceChildren(a);$('kind').textContent='Аудіо';return}
+if(videoExt.has(e)||type.startsWith('video/')){objectUrl=URL.createObjectURL(f);const v=document.createElement('video');v.controls=true;v.src=objectUrl;$('content').replaceChildren(v);$('kind').textContent='Відео';return}
+if(pdfExt.has(e)||type==='application/pdf'){objectUrl=URL.createObjectURL(f);const frame=document.createElement('iframe');frame.src=objectUrl;$('content').replaceChildren(frame);$('kind').textContent='PDF';return}
+if(textExt.has(e)||type.startsWith('text/')||/json|xml|javascript/.test(type)){await textView(f);return}
+if(e==='dat'||e==='bin'||e==='exe'||e==='dll'||e==='so'||e==='class'||e==='dex'||e==='apk'||e==='zip'||e==='7z'||e==='rar'||e==='jar'||e==='c3p'){await hexView(f);return}
+const sample=await f.slice(0,4096).arrayBuffer();const bytes=new Uint8Array(sample);const binary=bytes.some(b=>b===0)||bytes.filter(b=>b<9||(b>13&&b<32)).length>bytes.length*.08;
+if(!binary)await textView(f);else await hexView(f)
+}
+async function textView(f){if(f.size>50*1024*1024){showText('Файл завеликий для безпечного текстового перегляду (>50 MB). Використай HEX-перегляд або відкрий менший файл.','Великий файл');return}const buf=await f.arrayBuffer();let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch{try{text=new TextDecoder('windows-1251').decode(buf)}catch{text=new TextDecoder().decode(buf)}}if(ext(f.name)==='json'){try{text=JSON.stringify(JSON.parse(text),null,2)}catch{}}showText(text,'Текст / код')}
+async function hexView(f){const max=1024*1024;const buf=await f.slice(0,max).arrayBuffer();const bytes=new Uint8Array(buf);const frag=document.createDocumentFragment();for(let i=0;i<bytes.length;i+=16){const row=document.createElement('div');row.className='hexrow';const off=document.createElement('span');off.className='hexoffset';off.textContent=i.toString(16).padStart(8,'0');const hx=document.createElement('span');hx.className='hexbytes';hx.textContent=Array.from(bytes.slice(i,i+16),b=>b.toString(16).padStart(2,'0')).join(' ').padEnd(47,' ');const asc=document.createElement('span');asc.className='hexascii';asc.textContent=Array.from(bytes.slice(i,i+16),b=>b>=32&&b<=126?String.fromCharCode(b):'·').join('');row.append(off,hx,asc);frag.append(row)}$('content').replaceChildren(frag);if(f.size>max){const note=document.createElement('p');note.className='hint';note.textContent='Показано перший 1 MB із '+size(f.size)+'. Для перегляду всього великого файлу використовуй HEX-редактор із прокруткою/пошуком.';$('content').prepend(note)}$('kind').textContent='HEX / двійкові дані'}
+$('picker').addEventListener('change',e=>add(e.target.files));$('folderPicker').addEventListener('change',e=>add(e.target.files));$('clearBtn').onclick=clear;$('search').oninput=renderList;
+$('downloadBtn').onclick=()=>{if(active<0)return;const a=document.createElement('a');a.href=URL.createObjectURL(files[active].file);a.download=files[active].file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+$('hexBtn').onclick=()=>active>=0&&openFile(active,'hex');$('textBtn').onclick=()=>active>=0&&openFile(active,'text');
+const drop=$('drop');['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));drop.addEventListener('drop',e=>add(e.dataTransfer.files));
+})();
+</script>
+</body>
+</html>
