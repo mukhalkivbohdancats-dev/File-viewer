@@ -16,11 +16,14 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.text.Editable;
+import android.text.TextWatcher;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -34,6 +37,7 @@ public class IconChangerActivity extends Activity {
     private ImageView preview;
     private TextView selectedLabel, rootLabel, compatibilityLabel;
     private LinearLayout appList;
+    private EditText appSearch;
     private final List<ApplicationInfo> apps = new ArrayList<>();
 
     @Override protected void onCreate(Bundle state) {
@@ -107,6 +111,19 @@ public class IconChangerActivity extends Activity {
         page.addView(compatibilityLabel);
 
         page.addView(text("Встановлені програми", 19));
+        appSearch = new EditText(this);
+        appSearch.setSingleLine(true);
+        appSearch.setTextColor(0xffedf2ff);
+        appSearch.setHintTextColor(0xff8795ad);
+        appSearch.setHint("Пошук за назвою або package name…");
+        appSearch.setPadding(dp(12), dp(10), dp(12), dp(10));
+        appSearch.setBackgroundColor(0xff17233a);
+        page.addView(appSearch, new LinearLayout.LayoutParams(-1, -2));
+        appSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { renderApps(s.toString()); }
+            @Override public void afterTextChanged(Editable s) {}
+        });
         appList = new LinearLayout(this);
         appList.setOrientation(LinearLayout.VERTICAL);
         page.addView(appList);
@@ -134,32 +151,43 @@ public class IconChangerActivity extends Activity {
                 return pm.getApplicationLabel(a).toString().compareToIgnoreCase(pm.getApplicationLabel(b).toString());
             }
         });
+        renderApps("");
+    }
+
+    private void renderApps(String query) {
+        appList.removeAllViews();
+        PackageManager pm = getPackageManager();
+        String filter = query == null ? "" : query.trim().toLowerCase(java.util.Locale.ROOT);
+        int matches = 0;
         for (final ApplicationInfo app : apps) {
+            String labelText = pm.getApplicationLabel(app).toString();
+            if (!labelText.toLowerCase(java.util.Locale.ROOT).contains(filter)
+                    && !app.packageName.toLowerCase(java.util.Locale.ROOT).contains(filter)) continue;
+            matches++;
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(8), dp(7), dp(8), dp(7));
-            row.setBackgroundColor(0xff141c2f);
-
+            row.setBackgroundColor(selectedApp == app ? 0xff293b63 : 0xff141c2f);
             ImageView icon = new ImageView(this);
             try { icon.setImageDrawable(pm.getApplicationIcon(app)); } catch (Exception ignored) {}
             row.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
-
-            TextView label = text(pm.getApplicationLabel(app).toString() + "\n" + app.packageName, 13);
+            TextView label = text(labelText + "\n" + app.packageName, 13);
             label.setPadding(dp(12), dp(4), dp(4), dp(4));
             row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-
             row.setOnClickListener(v -> {
                 selectedApp = app;
-                selectedLabel.setText("Вибрано: " + pm.getApplicationLabel(app));
-                for (int i = 0; i < appList.getChildCount(); i++) {
-                    appList.getChildAt(i).setBackgroundColor(0xff141c2f);
-                }
-                row.setBackgroundColor(0xff293b63);
+                selectedLabel.setText("Вибрано: " + labelText + "\n" + app.packageName);
+                renderApps(appSearch.getText().toString());
             });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
             params.bottomMargin = dp(5);
             appList.addView(row, params);
+        }
+        if (matches == 0) {
+            TextView empty = text("Нічого не знайдено", 14);
+            empty.setTextColor(0xffaab8d2);
+            appList.addView(empty);
         }
     }
 
