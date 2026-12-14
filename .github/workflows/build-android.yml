@@ -33,6 +33,10 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Move latest tag to this build
+        run: |
+          git tag -f latest "$GITHUB_SHA"
+          git push origin refs/tags/latest --force
       - name: Publish or update latest APK release
         uses: softprops/action-gh-release@v2
         with:
