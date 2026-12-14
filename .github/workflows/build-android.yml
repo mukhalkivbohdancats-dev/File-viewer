@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -24,11 +24,25 @@ jobs:
           curl -fsSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /tmp
           echo "/tmp/gradle-8.7/bin" >> "$GITHUB_PATH"
-      - name: Build debug APK
+      - name: Build File Viewer + IconChanger APK
         run: gradle --no-daemon :app:assembleDebug
-      - name: Upload APK
+      - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: File-Viewer-IconChanger-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 30
+      - name: Publish or update latest APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          target_commitish: main
+          name: Latest Android APK
+          body: |
+            Автоматично зібрана остання версія File Viewer + IconChanger.
+            APK містить обидві функції в одному застосунку.
+            Цей реліз оновлюється після кожного push у main.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          overwrite_files: true
+          make_latest: true
