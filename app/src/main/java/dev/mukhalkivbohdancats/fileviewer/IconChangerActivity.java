@@ -1,20 +1,14 @@
 package dev.mukhalkivbohdancats.fileviewer;
 
 import android.app.Activity;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.content.pm.ShortcutInfo;
-import android.content.pm.ShortcutManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.drawable.Icon;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -77,7 +71,7 @@ public class IconChangerActivity extends Activity {
         TextView title = text("IconChanger", 27);
         title.setTypeface(null, 1);
         page.addView(title);
-        TextView intro = text("Вибери власне зображення та програму. Застосунок перевірить можливість створити окремий ярлик.", 14);
+        TextView intro = text("Вибери програму та власне зображення. Спочатку перевір сумісність: Android не дозволяє універсально підмінити іконки інших пакетів.", 14);
         intro.setTextColor(0xffaab8d2);
         page.addView(intro);
 
@@ -103,10 +97,10 @@ public class IconChangerActivity extends Activity {
         selectedLabel.setTextColor(0xffaab8d2);
         page.addView(selectedLabel);
 
-        rootLabel = text("KernelSU: перевірка…", 14);
+        rootLabel = text("Root: перевірка…", 14);
         page.addView(rootLabel);
 
-        compatibilityLabel = text("Важливо: Android не має універсального API для заміни іконки стороннього пакета в усіх системних місцях. Цей застосунок не перепаковує APK і не змінює системні файли.", 14);
+        compatibilityLabel = text("Статус: ще не перевірено. Навіть із KernelSU root не означає, що можна замінити іконку всюди. Для системної підміни потрібен сумісний ресурсний overlay саме для вибраного пакета; він не змінить аватарки, завантажені самою програмою із сервера.", 14);
         compatibilityLabel.setTextColor(0xffffd28a);
         page.addView(compatibilityLabel);
 
@@ -128,11 +122,11 @@ public class IconChangerActivity extends Activity {
         appList.setOrientation(LinearLayout.VERTICAL);
         page.addView(appList);
 
-        Button create = button("Створити ярлик із новою іконкою");
-        page.addView(create);
-        create.setOnClickListener(v -> createShortcut());
+        Button inspect = button("Перевірити вибрану програму");
+        page.addView(inspect);
+        inspect.setOnClickListener(v -> inspectSelectedApp());
 
-        TextView note = text("Ярлик — окрема піктограма на робочому столі. Оригінальна іконка програми в налаштуваннях, списку останніх програм та інших лаунчерах залишиться незмінною. Root-доступ не використовується для запису в системні розділи.", 13);
+        TextView note = text("Ця версія не створює ярлики замість системної заміни й не записує файли в /system або APK інших програм. Перевірка покаже лише базову інформацію про пакет; реальна сумісність overlay потребує аналізу ресурсів конкретного APK та прошивки.", 13);
         note.setTextColor(0xffaab8d2);
         page.addView(note);
 
@@ -143,8 +137,7 @@ public class IconChangerActivity extends Activity {
         PackageManager pm = getPackageManager();
         List<ApplicationInfo> found = pm.getInstalledApplications(PackageManager.GET_META_DATA);
         for (ApplicationInfo app : found) {
-            if ((app.flags & ApplicationInfo.FLAG_SYSTEM) == 0
-                    && !getPackageName().equals(app.packageName)) apps.add(app);
+            if ((app.flags & ApplicationInfo.FLAG_SYSTEM) == 0 && !getPackageName().equals(app.packageName)) apps.add(app);
         }
         Collections.sort(apps, new Comparator<ApplicationInfo>() {
             @Override public int compare(ApplicationInfo a, ApplicationInfo b) {
@@ -161,8 +154,7 @@ public class IconChangerActivity extends Activity {
         int matches = 0;
         for (final ApplicationInfo app : apps) {
             String labelText = pm.getApplicationLabel(app).toString();
-            if (!labelText.toLowerCase(java.util.Locale.ROOT).contains(filter)
-                    && !app.packageName.toLowerCase(java.util.Locale.ROOT).contains(filter)) continue;
+            if (!labelText.toLowerCase(java.util.Locale.ROOT).contains(filter) && !app.packageName.toLowerCase(java.util.Locale.ROOT).contains(filter)) continue;
             matches++;
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -178,16 +170,29 @@ public class IconChangerActivity extends Activity {
             row.setOnClickListener(v -> {
                 selectedApp = app;
                 selectedLabel.setText("Вибрано: " + labelText + "\n" + app.packageName);
+                compatibilityLabel.setText("Пакет вибрано. Це ще не підтверджує підтримку overlay: Android/прошивка та сам APK мають дозволяти накладання потрібних ресурсів.");
                 renderApps(appSearch.getText().toString());
             });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
             params.bottomMargin = dp(5);
             appList.addView(row, params);
         }
-        if (matches == 0) {
-            TextView empty = text("Нічого не знайдено", 14);
-            empty.setTextColor(0xffaab8d2);
-            appList.addView(empty);
+        if (matches == 0) appList.addView(text("Нічого не знайдено", 14));
+    }
+
+    private void inspectSelectedApp() {
+        if (selectedApp == null) {
+            Toast.makeText(this, "Спочатку вибери програму", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        PackageManager pm = getPackageManager();
+        try {
+            ApplicationInfo fresh = pm.getApplicationInfo(selectedApp.packageName, PackageManager.GET_META_DATA);
+            String label = pm.getApplicationLabel(fresh).toString();
+            String status = "Пакет: " + fresh.packageName + "\nAPK: " + fresh.sourceDir + "\nСистемна програма: " + ((fresh.flags & ApplicationInfo.FLAG_SYSTEM) != 0 ? "так" : "ні") + "\n\nЦе лише огляд метаданих. Автоматично визначити, чи дозволяє APK overlay і чи використовує лаунчер саме цей ресурс, неможливо.";
+            compatibilityLabel.setText(status);
+        } catch (Exception e) {
+            compatibilityLabel.setText("Не вдалося перевірити пакет: " + e.getMessage());
         }
     }
 
@@ -200,11 +205,9 @@ public class IconChangerActivity extends Activity {
                 int n = p.getInputStream().read(buffer);
                 int code = p.waitFor();
                 String output = n > 0 ? new String(buffer, 0, n).trim() : "";
-                if (code == 0 && output.contains("uid=0")) result = "KernelSU / su: root-доступ надано";
+                if (code == 0 && output.contains("uid=0")) result = "su: root-доступ підтверджено (перевірка без змін системи)";
                 else if (code != 0) result = "Root-доступ не надано або запит відхилено";
-            } catch (Exception e) {
-                result = "su недоступний: root не виявлено";
-            }
+            } catch (Exception e) { result = "su недоступний: root не виявлено"; }
             final String status = result;
             runOnUiThread(() -> rootLabel.setText(status));
         }).start();
@@ -223,44 +226,6 @@ public class IconChangerActivity extends Activity {
                 imageUri = null;
                 Toast.makeText(this, "Не вдалося прочитати зображення", Toast.LENGTH_LONG).show();
             }
-        }
-    }
-
-    private void createShortcut() {
-        if (imageUri == null || selectedApp == null) {
-            Toast.makeText(this, "Спочатку вибери зображення та програму", Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (Build.VERSION.SDK_INT < 26) {
-            Toast.makeText(this, "Закріплені ярлики підтримуються з Android 8", Toast.LENGTH_LONG).show();
-            return;
-        }
-        try (InputStream in = getContentResolver().openInputStream(imageUri)) {
-            Bitmap bitmap = BitmapFactory.decodeStream(in);
-            if (bitmap == null) throw new IllegalArgumentException("Зображення не читається");
-            PackageManager pm = getPackageManager();
-            Intent launch = pm.getLaunchIntentForPackage(selectedApp.packageName);
-            if (launch == null) {
-                Toast.makeText(this, "У програми немає доступної дії запуску", Toast.LENGTH_LONG).show();
-                return;
-            }
-            String label = pm.getApplicationLabel(selectedApp).toString();
-            String id = "icon-" + selectedApp.packageName.replace('.', '-');
-            ShortcutInfo shortcut = new ShortcutInfo.Builder(this, id)
-                    .setShortLabel(label)
-                    .setLongLabel(label)
-                    .setIcon(Icon.createWithBitmap(bitmap))
-                    .setIntent(launch)
-                    .build();
-            ShortcutManager manager = getSystemService(ShortcutManager.class);
-            if (manager != null && manager.isRequestPinShortcutSupported()) {
-                manager.requestPinShortcut(shortcut, null);
-                Toast.makeText(this, "Запит на додавання ярлика надіслано лаунчеру", Toast.LENGTH_LONG).show();
-            } else {
-                Toast.makeText(this, "Цей лаунчер не підтримує закріплення ярликів", Toast.LENGTH_LONG).show();
-            }
-        } catch (Exception e) {
-            Toast.makeText(this, "Помилка: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 }
